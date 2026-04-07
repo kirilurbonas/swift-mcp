@@ -143,11 +143,16 @@ export async function xcodeProjectInfo(input: XcodeProjectInfoInput) {
   // Get key build settings for the first scheme
   let buildSettings: Record<string, string> = {};
   if (schemes.length > 0) {
-    const settingsArgs = [
-      "-showBuildSettings",
-      "-scheme",
-      schemes[0],
-    ];
+    // Try -target first (works without a valid destination), fall back to -scheme
+    const targetName = targets.length > 0 ? targets[0] : schemes[0];
+    const useTarget = targets.length > 0;
+
+    const settingsArgs = ["-showBuildSettings"];
+    if (useTarget) {
+      settingsArgs.push("-target", targetName);
+    } else {
+      settingsArgs.push("-scheme", targetName);
+    }
     if (workspaceFile) {
       settingsArgs.push("-workspace", workspaceFile);
     } else if (projectFile) {

@@ -98,14 +98,35 @@ export async function swiftuiPreview(input: SwiftuiPreviewInput) {
 
     const deviceId = input.deviceId ?? "booted";
 
-    // Build for iOS Simulator
+    // Resolve actual device UDID if "booted"
+    let resolvedDeviceId = deviceId;
+    if (deviceId === "booted") {
+      const listResult = await exec("xcrun", ["simctl", "list", "devices", "booted", "-j"]);
+      if (listResult.exitCode === 0) {
+        try {
+          const data = JSON.parse(listResult.stdout);
+          for (const devs of Object.values(data.devices as Record<string, Array<{ udid: string; state: string }>>)) {
+            for (const d of devs) {
+              if (d.state === "Booted") {
+                resolvedDeviceId = d.udid;
+                break;
+              }
+            }
+            if (resolvedDeviceId !== "booted") break;
+          }
+        } catch { /* use booted */ }
+      }
+    }
+
+    // Build for iOS Simulator using xcodebuild with the SPM package
     const buildResult = await exec(
       "xcodebuild",
       [
         "build",
         "-scheme", "PreviewRunner",
-        "-destination", `id=${deviceId}`,
+        "-destination", `platform=iOS Simulator,id=${resolvedDeviceId}`,
         "-derivedDataPath", join(tmpDir, "DerivedData"),
+        "-skipPackagePluginValidation",
       ],
       { cwd: tmpDir, timeout: 120_000 },
     );

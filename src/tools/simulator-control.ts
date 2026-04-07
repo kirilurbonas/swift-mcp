@@ -247,7 +247,7 @@ export async function simulatorControl(input: SimulatorControlInput) {
       if (overrides.time) args.push("--time", overrides.time);
       if (overrides.batteryLevel !== undefined) args.push("--batteryLevel", String(overrides.batteryLevel));
       if (overrides.batteryState) args.push("--batteryState", overrides.batteryState);
-      if (overrides.wifiBars !== undefined) args.push("--wiFiBars", String(overrides.wifiBars));
+      if (overrides.wifiBars !== undefined) args.push("--wifiBars", String(overrides.wifiBars));
       if (overrides.cellularBars !== undefined) args.push("--cellularBars", String(overrides.cellularBars));
       const result = await exec("xcrun", args);
       if (result.exitCode !== 0) return textResult(`status_bar override failed: ${result.stderr}`, true);
@@ -257,20 +257,32 @@ export async function simulatorControl(input: SimulatorControlInput) {
     case "list_apps": {
       const d = requireDevice(input);
       if (!d) return textResult("deviceId is required for list_apps.", true);
-      const result = await exec("xcrun", ["simctl", "listapps", d]);
+      // simctl listapps outputs NeXT-style plist; pipe through plutil to get JSON
+      const result = await exec("bash", [
+        "-c",
+        `xcrun simctl listapps '${d}' | plutil -convert json -o - -`,
+      ]);
       if (result.exitCode !== 0) return textResult(`list_apps failed: ${result.stderr}`, true);
       try {
         const apps = JSON.parse(result.stdout);
         const summary = Object.values(
-          apps as Record<string, { CFBundleIdentifier?: string; CFBundleDisplayName?: string; CFBundleName?: string; Path?: string }>,
-        ).map((app) => ({
-          bundleId: app.CFBundleIdentifier ?? "unknown",
-          name: app.CFBundleDisplayName ?? app.CFBundleName ?? "unknown",
-          path: app.Path ?? "",
-        }));
+          apps as Record<string, {
+            CFBundleIdentifier?: string;
+            CFBundleDisplayName?: string;
+            CFBundleName?: string;
+            Path?: string;
+            ApplicationType?: string;
+          }>,
+        )
+          .filter((app) => app.ApplicationType === "User")
+          .map((app) => ({
+            bundleId: app.CFBundleIdentifier ?? "unknown",
+            name: app.CFBundleDisplayName ?? app.CFBundleName ?? "unknown",
+            path: app.Path ?? "",
+          }));
         return textResult(JSON.stringify(summary, null, 2));
       } catch {
-        return textResult(result.stdout);
+        return textResult(result.stdout.slice(0, 5000));
       }
     }
 
