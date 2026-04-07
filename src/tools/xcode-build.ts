@@ -94,7 +94,12 @@ export async function xcodeBuild(input: XcodeBuildInput) {
   args.push("-scheme", input.scheme);
   args.push("-configuration", input.configuration ?? "Debug");
   args.push("-destination", input.destination ?? "platform=iOS Simulator,name=iPhone 16");
-  args.push(...(input.extraArgs ?? []));
+  // Filter extraArgs to prevent arbitrary file write via -derivedDataPath etc.
+  const BLOCKED_ARGS = ["-derivedDataPath", "-resultBundlePath", "-exportPath"];
+  const extraArgs = (input.extraArgs ?? []).filter(
+    (arg) => !BLOCKED_ARGS.some((blocked) => arg.startsWith(blocked)),
+  );
+  args.push(...extraArgs);
 
   const result = await exec("xcodebuild", args, { timeout: 300_000 });
   const combined = result.stdout + "\n" + result.stderr;

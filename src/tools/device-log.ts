@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { exec } from "../utils/exec.js";
 import { textResult } from "../utils/errors.js";
+import { isValidDeviceId } from "../utils/validate.js";
 
 export const deviceLogSchema = z.object({
   deviceId: z
@@ -108,6 +109,9 @@ function parseLogOutput(output: string, limit: number): LogEntry[] {
 
 export async function deviceLog(input: DeviceLogInput) {
   const deviceId = input.deviceId ?? "booted";
+  if (!isValidDeviceId(deviceId)) {
+    return textResult("deviceId must be a valid UUID or 'booted'.", true);
+  }
   const minutes = input.lastMinutes ?? 5;
   const limit = input.limit ?? 200;
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { textResult } from "../utils/errors.js";
+import { isValidDeviceId } from "../utils/validate.js";
 
 export const simulatorVideoSchema = z.object({
   action: z
@@ -20,10 +21,7 @@ export const simulatorVideoSchema = z.object({
     .optional()
     .default("h264")
     .describe("Video codec. h264 for broader compatibility, hevc for smaller files."),
-  outputPath: z
-    .string()
-    .optional()
-    .describe("Output file path for the recording. Auto-generated if omitted."),
+  // outputPath removed for security — always writes to temp directory
 });
 
 export type SimulatorVideoInput = z.infer<typeof simulatorVideoSchema>;
@@ -36,6 +34,9 @@ const activeRecordings = new Map<
 
 export async function simulatorVideo(input: SimulatorVideoInput) {
   const deviceId = input.deviceId ?? "booted";
+  if (!isValidDeviceId(deviceId)) {
+    return textResult("deviceId must be a valid UUID or 'booted'.", true);
+  }
 
   switch (input.action) {
     case "start": {
@@ -52,8 +53,8 @@ export async function simulatorVideo(input: SimulatorVideoInput) {
         );
       }
 
-      const outputPath =
-        input.outputPath ?? join(tmpdir(), `swift-mcp-video-${randomUUID()}.mp4`);
+      // Always write to temp directory to prevent arbitrary file write
+      const outputPath = join(tmpdir(), `swift-mcp-video-${randomUUID()}.mp4`);
 
       const child = spawn(
         "xcrun",

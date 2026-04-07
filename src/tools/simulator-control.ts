@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { spawn as nodeSpawn } from "node:child_process";
 import { exec } from "../utils/exec.js";
 import { textResult } from "../utils/errors.js";
+import { isValidDeviceId } from "../utils/validate.js";
 
 export const simulatorControlSchema = z.object({
   action: z
@@ -148,8 +150,34 @@ function parseDeviceList(json: string): SimulatorDevice[] {
   return devices;
 }
 
-function requireDevice(input: SimulatorControlInput): string | null {
-  return input.deviceId ?? null;
+function validateDevice(input: SimulatorControlInput): { id: string | null; error: string | null } {
+  const id = input.deviceId;
+  if (!id) return { id: null, error: "deviceId is required." };
+  if (!isValidDeviceId(id)) return { id: null, error: "deviceId must be a valid UUID or 'booted'." };
+  return { id, error: null };
+}
+
+/** Pipe simctl listapps through plutil without using a shell */
+function listAppsJson(deviceId: string): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const simctl = nodeSpawn("xcrun", ["simctl", "listapps", deviceId], { stdio: ["ignore", "pipe", "pipe"] });
+    const plutil = nodeSpawn("plutil", ["-convert", "json", "-o", "-", "-"], { stdio: ["pipe", "pipe", "pipe"] });
+
+    simctl.stdout.pipe(plutil.stdin);
+
+    let stdout = "";
+    let stderr = "";
+    plutil.stdout.on("data", (d: Buffer) => { stdout += d.toString(); });
+    plutil.stderr.on("data", (d: Buffer) => { stderr += d.toString(); });
+    simctl.stderr.on("data", (d: Buffer) => { stderr += d.toString(); });
+
+    plutil.on("close", (code) => {
+      resolve({ exitCode: code ?? 1, stdout, stderr });
+    });
+    simctl.on("error", (err) => {
+      resolve({ exitCode: 1, stdout: "", stderr: err.message });
+    });
+  });
 }
 
 export async function simulatorControl(input: SimulatorControlInput) {
@@ -163,8 +191,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "boot": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for boot.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       const result = await exec("xcrun", ["simctl", "boot", d]);
       if (result.exitCode !== 0 && !result.stderr.includes("current state: Booted")) {
         return textResult(`Boot failed: ${result.stderr}`, true);
@@ -173,8 +201,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "shutdown": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for shutdown.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       const result = await exec("xcrun", ["simctl", "shutdown", d]);
       if (result.exitCode !== 0) return textResult(`Shutdown failed: ${result.stderr}`, true);
       return textResult(`Simulator ${d} shut down.`);
@@ -187,56 +215,61 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "install": {
-      const d = requireDevice(input);
-      if (!d || !input.appPath) return textResult("deviceId and appPath required for install.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appPath) return textResult("appPath required for install.", true);
       const result = await exec("xcrun", ["simctl", "install", d, input.appPath]);
       if (result.exitCode !== 0) return textResult(`Install failed: ${result.stderr}`, true);
       return textResult(`App installed on ${d}.`);
     }
 
     case "uninstall": {
-      const d = requireDevice(input);
-      if (!d || !input.appBundleId) return textResult("deviceId and appBundleId required for uninstall.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appBundleId) return textResult("appBundleId required for uninstall.", true);
       const result = await exec("xcrun", ["simctl", "uninstall", d, input.appBundleId]);
       if (result.exitCode !== 0) return textResult(`Uninstall failed: ${result.stderr}`, true);
       return textResult(`Uninstalled ${input.appBundleId} from ${d}.`);
     }
 
     case "launch": {
-      const d = requireDevice(input);
-      if (!d || !input.appBundleId) return textResult("deviceId and appBundleId required for launch.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appBundleId) return textResult("appBundleId required for launch.", true);
       const result = await exec("xcrun", ["simctl", "launch", d, input.appBundleId]);
       if (result.exitCode !== 0) return textResult(`Launch failed: ${result.stderr}`, true);
       return textResult(`Launched ${input.appBundleId} on ${d}.`);
     }
 
     case "terminate": {
-      const d = requireDevice(input);
-      if (!d || !input.appBundleId) return textResult("deviceId and appBundleId required for terminate.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appBundleId) return textResult("appBundleId required for terminate.", true);
       const result = await exec("xcrun", ["simctl", "terminate", d, input.appBundleId]);
       if (result.exitCode !== 0) return textResult(`Terminate failed: ${result.stderr}`, true);
       return textResult(`Terminated ${input.appBundleId} on ${d}.`);
     }
 
     case "erase": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for erase.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       const result = await exec("xcrun", ["simctl", "erase", d]);
       if (result.exitCode !== 0) return textResult(`Erase failed: ${result.stderr}`, true);
       return textResult(`Simulator ${d} erased.`);
     }
 
     case "openurl": {
-      const d = requireDevice(input);
-      if (!d || !input.url) return textResult("deviceId and url required for openurl.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.url) return textResult("url required for openurl.", true);
       const result = await exec("xcrun", ["simctl", "openurl", d, input.url]);
       if (result.exitCode !== 0) return textResult(`Open URL failed: ${result.stderr}`, true);
       return textResult(`Opened ${input.url} on ${d}.`);
     }
 
     case "status_bar": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for status_bar.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       const overrides = input.statusBarOverrides;
       if (!overrides) {
         const result = await exec("xcrun", ["simctl", "status_bar", d, "clear"]);
@@ -255,14 +288,11 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "list_apps": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for list_apps.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       // simctl listapps outputs NeXT-style plist; pipe through plutil to get JSON
-      const result = await exec("bash", [
-        "-c",
-        `xcrun simctl listapps '${d}' | plutil -convert json -o - -`,
-      ]);
-      if (result.exitCode !== 0) return textResult(`list_apps failed: ${result.stderr}`, true);
+      // Use spawn pipe instead of bash -c to avoid shell injection
+      const result = await listAppsJson(d);
       try {
         const apps = JSON.parse(result.stdout);
         const summary = Object.values(
@@ -289,8 +319,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     // === NEW ACTIONS ===
 
     case "push": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for push.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       if (!input.pushPayload) return textResult("pushPayload is required for push.", true);
       const payload = JSON.stringify(input.pushPayload);
       if (payload.length > 4096) return textResult("Push payload must be 4096 bytes or less.", true);
@@ -304,8 +334,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "privacy": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for privacy.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       if (!input.privacyAction || !input.privacyService) {
         return textResult("privacyAction and privacyService are required for privacy.", true);
       }
@@ -321,8 +351,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "location": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for location.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       const locAction = input.locationAction ?? "set";
 
       if (locAction === "clear") {
@@ -356,8 +386,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "ui": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for ui.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       if (!input.uiOption) return textResult("uiOption is required for ui.", true);
 
       const option = input.uiOption === "content_size" ? "content_size" : input.uiOption;
@@ -374,9 +404,10 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "get_app_container": {
-      const d = requireDevice(input);
-      if (!d || !input.appBundleId) {
-        return textResult("deviceId and appBundleId required for get_app_container.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appBundleId) {
+        return textResult("appBundleId required for get_app_container.", true);
       }
       const container = input.containerType ?? "data";
       const result = await exec("xcrun", [
@@ -389,8 +420,8 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "keychain": {
-      const d = requireDevice(input);
-      if (!d) return textResult("deviceId is required for keychain.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
       if (!input.keychainAction) return textResult("keychainAction is required for keychain.", true);
 
       if (input.keychainAction === "reset") {
@@ -406,8 +437,9 @@ export async function simulatorControl(input: SimulatorControlInput) {
     }
 
     case "addmedia": {
-      const d = requireDevice(input);
-      if (!d || !input.appPath) return textResult("deviceId and appPath (media path) required for addmedia.", true);
+      const { id: d, error: dErr } = validateDevice(input);
+      if (!d) return textResult(dErr!, true);
+      if (!input.appPath) return textResult("appPath (media path) required for addmedia.", true);
       const result = await exec("xcrun", ["simctl", "addmedia", d, input.appPath]);
       if (result.exitCode !== 0) return textResult(`addmedia failed: ${result.stderr}`, true);
       return textResult(`Media added to ${d}.`);

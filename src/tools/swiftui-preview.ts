@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { exec } from "../utils/exec.js";
 import { imageResult, textResult } from "../utils/errors.js";
+import { isValidDeviceId, isValidSwiftIdentifier, isValidSwiftModule } from "../utils/validate.js";
 
 export const swiftuiPreviewSchema = z.object({
   viewCode: z
@@ -85,12 +86,27 @@ let package = Package(
 }
 
 export async function swiftuiPreview(input: SwiftuiPreviewInput) {
+  // Validate inputs to prevent code injection via viewName/imports
+  const viewName = input.viewName ?? "Preview";
+  if (!isValidSwiftIdentifier(viewName)) {
+    return textResult("viewName must be a valid Swift identifier (letters, numbers, underscores).", true);
+  }
+  for (const imp of input.additionalImports ?? []) {
+    if (!isValidSwiftModule(imp)) {
+      return textResult(`Invalid import '${imp}': must be a valid Swift module name.`, true);
+    }
+  }
+  const deviceId = input.deviceId ?? "booted";
+  if (!isValidDeviceId(deviceId)) {
+    return textResult("deviceId must be a valid UUID or 'booted'.", true);
+  }
+
   const tmpDir = join(tmpdir(), `swift-mcp-preview-${randomUUID()}`);
   const sourcesDir = join(tmpDir, "Sources");
   const screenshotPath = join(tmpDir, "screenshot.png");
 
   try {
-    await mkdir(sourcesDir, { recursive: true });
+    await mkdir(sourcesDir, { recursive: true, mode: 0o700 });
 
     // Write the runner app
     await writeFile(join(sourcesDir, "PreviewRunnerApp.swift"), generateRunnerApp(input));

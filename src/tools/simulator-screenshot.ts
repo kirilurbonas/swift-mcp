@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { exec } from "../utils/exec.js";
 import { imageResult, textResult } from "../utils/errors.js";
+import { isValidDeviceId } from "../utils/validate.js";
 
 export const simulatorScreenshotSchema = z.object({
   deviceId: z
@@ -17,12 +18,16 @@ export const simulatorScreenshotSchema = z.object({
 export type SimulatorScreenshotInput = z.infer<typeof simulatorScreenshotSchema>;
 
 export async function simulatorScreenshot(input: SimulatorScreenshotInput) {
+  const deviceId = input.deviceId ?? "booted";
+  if (!isValidDeviceId(deviceId)) {
+    return textResult("deviceId must be a valid UUID or 'booted'.", true);
+  }
   const tmpPath = join(tmpdir(), `swift-mcp-screenshot-${randomUUID()}.png`);
 
   const result = await exec("xcrun", [
     "simctl",
     "io",
-    input.deviceId ?? "booted",
+    deviceId,
     "screenshot",
     tmpPath,
   ]);

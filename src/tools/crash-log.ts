@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { textResult } from "../utils/errors.js";
+import { isValidDeviceId } from "../utils/validate.js";
 
 export const crashLogSchema = z.object({
   deviceId: z
@@ -159,6 +160,9 @@ function findCrashLogDirs(deviceId?: string): string[] {
 }
 
 export async function crashLog(input: CrashLogInput) {
+  if (input.deviceId && !isValidDeviceId(input.deviceId)) {
+    return textResult("deviceId must be a valid UUID or 'booted'.", true);
+  }
   const dirs = findCrashLogDirs(input.deviceId);
   const limit = input.limit ?? 1;
 
