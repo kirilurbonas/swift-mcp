@@ -21,6 +21,14 @@ import { spmGraphSchema, spmGraph } from "./tools/spm-graph.js";
 import { crashLogSchema, crashLog } from "./tools/crash-log.js";
 import { deviceLogSchema, deviceLog } from "./tools/device-log.js";
 import {
+  swiftuiPreviewSchema,
+  swiftuiPreview,
+} from "./tools/swiftui-preview.js";
+import {
+  simulatorVideoSchema,
+  simulatorVideo,
+} from "./tools/simulator-video.js";
+import {
   generateClaudeMdSchema,
   generateClaudeMd,
 } from "./tools/generate-claude-md.js";
@@ -54,7 +62,7 @@ server.tool(
 
 server.tool(
   "simulator_control",
-  "Control iOS Simulators: list, boot, shutdown, install, launch, terminate apps, erase, open URLs, override status bar, and list installed apps.",
+  "Full iOS Simulator control: list, boot, shutdown, install, uninstall, launch, terminate, erase, open URLs, push notifications, manage privacy/permissions, simulate GPS location, toggle dark mode/content size, inspect app containers, manage keychain certificates, add media to photo library.",
   simulatorControlSchema.shape,
   async (input) =>
     simulatorControl(simulatorControlSchema.parse(input)),
@@ -87,6 +95,22 @@ server.tool(
   "Read recent console logs from a booted iOS Simulator. Filter by process, subsystem, or log level. Essential for debugging runtime issues.",
   deviceLogSchema.shape,
   async (input) => deviceLog(deviceLogSchema.parse(input)),
+);
+
+server.tool(
+  "swiftui_preview",
+  "Render a SwiftUI view as an image. Provide view code, and it builds a temporary app, runs it on the simulator, and screenshots it. Supports light/dark mode and custom dimensions.",
+  swiftuiPreviewSchema.shape,
+  async (input) =>
+    swiftuiPreview(swiftuiPreviewSchema.parse(input)),
+);
+
+server.tool(
+  "simulator_video",
+  "Record the iOS Simulator screen to a video file. Use 'start' to begin, 'stop' to end and get the file, 'status' to check. Great for bug reports and demos.",
+  simulatorVideoSchema.shape,
+  async (input) =>
+    simulatorVideo(simulatorVideoSchema.parse(input)),
 );
 
 server.tool(

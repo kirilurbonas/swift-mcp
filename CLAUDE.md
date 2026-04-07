@@ -30,8 +30,10 @@ Each tool is a self-contained module in `src/tools/` exporting a Zod schema and 
 | `xcode_build` | `xcode-build.ts` | `xcodebuild build` |
 | `xcode_test` | `xcode-test.ts` | `xcodebuild test` |
 | `xcode_project_info` | `xcode-project-info.ts` | `xcodebuild -list`, `-showBuildSettings` |
-| `simulator_control` | `simulator-control.ts` | `xcrun simctl` |
+| `simulator_control` | `simulator-control.ts` | `xcrun simctl` (19 actions) |
 | `simulator_screenshot` | `simulator-screenshot.ts` | `xcrun simctl io screenshot` |
+| `simulator_video` | `simulator-video.ts` | `xcrun simctl io recordVideo` |
+| `swiftui_preview` | `swiftui-preview.ts` | `xcodebuild` + `simctl` (builds temp app, screenshots) |
 | `device_log` | `device-log.ts` | `xcrun simctl spawn log show` |
 | `spm_graph` | `spm-graph.ts` | `swift package describe` |
 | `crash_log` | `crash-log.ts` | filesystem read |
@@ -48,7 +50,7 @@ Shared utilities in `src/utils/`:
 
 ## Key Conventions
 
-- All external process calls go through `src/utils/exec.ts` — never use `child_process` directly in tools
+- All external process calls go through `src/utils/exec.ts` — never use `child_process` directly in tools (exception: `simulator-video.ts` uses `spawn` for background recording, `simulator-control.ts` uses `execFile` for stdin piping to `simctl push`)
 - Tool handlers return `textResult(json)` or `imageResult(base64, mimeType)` — never raw objects
 - Input validation uses Zod schemas; the schema is both the MCP parameter definition and runtime validator
 - ESM throughout (`"type": "module"` in package.json, `.js` extensions in imports)

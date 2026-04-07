@@ -117,7 +117,7 @@ async function runTests() {
   const tools = toolsResp.result?.tools ?? [];
   const toolNames = tools.map((t) => t.name);
   assert("tools/list returns result", !!toolsResp.result);
-  assert(`${tools.length} tools registered`, tools.length === 9);
+  assert(`${tools.length} tools registered`, tools.length === 11);
 
   const expected = [
     "xcode_build",
@@ -128,6 +128,8 @@ async function runTests() {
     "spm_graph",
     "crash_log",
     "device_log",
+    "swiftui_preview",
+    "simulator_video",
     "generate_claude_md",
   ];
   for (const name of expected) {
@@ -387,6 +389,79 @@ async function runTests() {
     assert("Has entries array", Array.isArray(logResult.entries));
     assert("Has deviceId", typeof logResult.deviceId === "string");
     assert("Has timeRange", typeof logResult.timeRange === "string");
+  }
+  console.log();
+
+  // === New simulator_control actions: param validation ===
+  console.log("=== New simulator_control actions (param validation) ===");
+
+  const pushResp = await call("simulator_control", { action: "push", deviceId: "booted" }, 5000);
+  assert("push without payload = error", pushResp.result?.isError === true);
+
+  const privResp = await call("simulator_control", { action: "privacy", deviceId: "booted" }, 5000);
+  assert("privacy without params = error", privResp.result?.isError === true);
+
+  const privGrantResp = await call(
+    "simulator_control",
+    { action: "privacy", deviceId: "booted", privacyAction: "grant", privacyService: "photos" },
+    5000,
+  );
+  assert("privacy grant without bundleId = error", privGrantResp.result?.isError === true);
+
+  const locResp = await call(
+    "simulator_control",
+    { action: "location", deviceId: "booted", locationAction: "set" },
+    5000,
+  );
+  assert("location set without coords = error", locResp.result?.isError === true);
+
+  const uiResp = await call("simulator_control", { action: "ui", deviceId: "booted" }, 5000);
+  assert("ui without uiOption = error", uiResp.result?.isError === true);
+
+  const containerResp = await call("simulator_control", { action: "get_app_container" }, 5000);
+  assert("get_app_container without params = error", containerResp.result?.isError === true);
+
+  const kcResp = await call("simulator_control", { action: "keychain", deviceId: "booted" }, 5000);
+  assert("keychain without action = error", kcResp.result?.isError === true);
+
+  const mediaResp = await call("simulator_control", { action: "addmedia" }, 5000);
+  assert("addmedia without params = error", mediaResp.result?.isError === true);
+
+  const uninstResp = await call("simulator_control", { action: "uninstall" }, 5000);
+  assert("uninstall without params = error", uninstResp.result?.isError === true);
+  console.log();
+
+  // === simulator_video status (no recording) ===
+  console.log("=== simulator_video status ===");
+  const vidResp = await call("simulator_video", { action: "status" }, 5000);
+  const vidText = getContent(vidResp);
+  assert("video status returns content", !!vidText);
+  if (vidText) {
+    const vidResult = JSON.parse(vidText);
+    assert("video status is idle", vidResult.status === "idle");
+  }
+  console.log();
+
+  // === simulator_video stop (no recording) ===
+  console.log("=== simulator_video stop (no active recording) ===");
+  const vidStopResp = await call("simulator_video", { action: "stop" }, 5000);
+  assert("video stop with no recording = error", vidStopResp.result?.isError === true);
+  console.log();
+
+  // === swiftui_preview (no booted sim — graceful error) ===
+  console.log("=== swiftui_preview (graceful error) ===");
+  const previewResp = await call(
+    "swiftui_preview",
+    { viewCode: 'struct Preview: View { var body: some View { Text("test") } }' },
+    120000,
+  );
+  const previewContent = previewResp.result?.content?.[0];
+  assert("swiftui_preview returns content", !!previewContent);
+  // Either an image (if sim is booted) or an error (if not) — both valid
+  if (previewContent?.type === "image") {
+    assert("Preview returned image", previewContent.data?.length > 100);
+  } else {
+    assert("Preview returned graceful error/response", !!previewContent?.text);
   }
   console.log();
 
